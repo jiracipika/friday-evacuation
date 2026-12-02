@@ -29,6 +29,16 @@ var checkpoint_time := 0.0
 var display_name := "Coworker"
 var bot := false
 var desired_speed := 1.0
+var fx: Node3D
+## Drift mini-turbo: sliding long enough banks a tier; letting go of the drift
+## fires a short speed kick. Both fields travel in every snapshot.
+const DRIFT_TIERS := [1.0, 2.2]
+const KICK_TIME := [0.0, 0.7, 1.1]
+const KICK_SURGE := 1.32
+var drift_time := 0.0
+var drift_tier := 0
+var was_drifting := false
+var kick := 0.0
 
 func _ready() -> void:
 	profile = Profiles.get_profile(profile_id)
@@ -54,6 +64,7 @@ func step(raw: Dictionary, delta: float, effects := true) -> void:
 	last_command = cmd
 	immunity = maxf(0, immunity - delta)
 	stun = maxf(0, stun - delta)
+	kick = maxf(0, kick - delta)
 	var grounded := is_on_floor()
 	coyote = 0.12 if grounded else maxf(0, coyote - delta)
 	if cmd.hop:
@@ -66,6 +77,8 @@ func step(raw: Dictionary, delta: float, effects := true) -> void:
 	drift_active = grounded and bool(cmd.drift) and horizontal.length() > 2.8 and move.length() > 0.1 and not boost_active
 	var target_speed: float = float(profile.speed) * desired_speed
 	var accel: float = float(profile.accel)
+	if kick > 0.0:
+		target_speed *= KICK_SURGE
 	if move.length() > 0.05:
 		var turn: float = float(profile.steer) * (3.0 if drift_active else 8.0)
 		facing = lerp_angle(facing, atan2(-move.x, -move.y), 1.0 - exp(-turn * delta))
@@ -81,6 +94,21 @@ func step(raw: Dictionary, delta: float, effects := true) -> void:
 				boost_charge = minf(100, boost_charge + 23.0 * delta)
 	else:
 		horizontal = horizontal.move_toward(Vector2.ZERO, accel * 0.65 * delta)
+	# Only a genuine slide counts: drifting in a straight line banks nothing.
+	var sliding := drift_active and horizontal.length() > 3.5 and absf(horizontal.angle_to(move)) > 0.18
+	if sliding:
+		drift_time += delta
+	else:
+		if was_drifting and drift_tier > 0 and grounded:
+			kick = KICK_TIME[drift_tier]
+			if effects:
+				motor_event.emit("turbo", float(drift_tier))
+		drift_time = 0.0
+	was_drifting = drift_active
+	drift_tier = 0
+	for tier in DRIFT_TIERS.size():
+		if drift_time >= float(DRIFT_TIERS[tier]):
+			drift_tier = tier + 1
 	if bool(cmd.drift) and not drift_active:
 		horizontal = horizontal.move_toward(Vector2.ZERO, accel * delta)
 	velocity.x = horizontal.x
@@ -125,7 +153,7 @@ func respawn() -> void:
 	motor_event.emit("respawn", 1.0)
 
 func snapshot() -> Dictionary:
-	return {"p": position, "v": velocity, "f": facing, "b": boost_charge, "s": stun, "i": immunity, "seq": last_seq, "cp": checkpoint, "finish": finish_time, "item": item_kind, "coyote": coyote, "jump": jump_buffer, "ground": previous_grounded, "fall": peak_fall}
+	return {"p": position, "v": velocity, "f": facing, "b": boost_charge, "s": stun, "i": immunity, "seq": last_seq, "cp": checkpoint, "finish": finish_time, "item": item_kind, "k": kick, "dt": drift_time, "coyote": coyote, "jump": jump_buffer, "ground": previous_grounded, "fall": peak_fall}
 
 func restore(state: Dictionary) -> void:
 	position = state.p
@@ -138,6 +166,8 @@ func restore(state: Dictionary) -> void:
 	checkpoint = int(state.cp)
 	finish_time = float(state.finish)
 	item_kind = str(state.item)
+	kick = float(state.get("k", 0.0))
+	drift_time = float(state.get("dt", 0.0))
 	coyote = float(state.get("coyote", 0))
 	jump_buffer = float(state.get("jump", 0))
 	previous_grounded = bool(state.get("ground", false))

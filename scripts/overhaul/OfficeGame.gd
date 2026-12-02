@@ -15,6 +15,9 @@ const Save = preload("res://scripts/overhaul/OverhaulSave.gd")
 const A11y = preload("res://scripts/Accessibility.gd")
 const Prefs = preload("res://scripts/InputPrefs.gd")
 const Roster = preload("res://scripts/CharacterRoster.gd")
+const Quality = preload("res://scripts/overhaul/GraphicsQuality.gd")
+const FX = preload("res://scripts/overhaul/RideFX.gd")
+const Skids = preload("res://scripts/overhaul/SkidMarks.gd")
 var session: Node
 var local_id := 1
 var authority := true
@@ -76,12 +79,18 @@ var high_contrast := false
 var displayed_effects: Array = []
 var disguises: Dictionary = {}
 var checkpoint_marker: MeshInstance3D
+var checkpoint_beam: MeshInstance3D
+var shake := 0.0
+var roll := 0.0
+var noticed_tier := 0
 var test_mode := "--test-mode" in OS.get_cmdline_user_args()
 var helper_grid: AStarGrid2D
 var helper_routes: Dictionary = {}
 
 func _ready() -> void:
 	session = get_node("/root/OfficeSession")
+	# Tag first: the graphics preset only unlocks its HIGH extras on office scenes.
+	add_to_group(Quality.OFFICE_GROUP)
 	mode = session.configuration.mode
 	trial = bool(session.configuration.trial) and mode == "evacuation"
 	authority = not session.active or multiplayer.is_server()
@@ -134,15 +143,14 @@ func _ready() -> void:
 	effects_root = Node3D.new()
 	add_child(effects_root)
 	if mode in ["evacuation", "seek", "hauled"]:
-		checkpoint_marker = MeshInstance3D.new()
-		var ring := TorusMesh.new()
-		ring.inner_radius = 1.3
-		ring.outer_radius = 1.48
-		ring.rings = 20
-		ring.ring_segments = 8
-		checkpoint_marker.mesh = ring
-		checkpoint_marker.material_override = Kit.material(Kit.ORANGE)
-		add_child(checkpoint_marker)
+		# A slim glowing ring reads as a target without swallowing the chair.
+		checkpoint_marker = Kit.halo(self, 1.2, Kit.ORANGE)
+		# The shaft rides on the ring so it always marks the same spot.
+		checkpoint_beam = Kit.beam(checkpoint_marker, 1.2, 7.0, Kit.ORANGE)
+		Quality.tier(checkpoint_beam)
+		# Built after the preset is applied in _ready, so set its start state here.
+		checkpoint_beam.visible = Quality.high()
+	add_child(Skids.create())
 	if mode in ["seek", "pizza"]:
 		chef = Rig.new()
 		add_child(chef)
@@ -206,6 +214,11 @@ func _spawn(id: int, identity: Dictionary) -> void:
 	actor.visual = visual
 	visual.reduced_motion = reduced_motion
 	actor.motor_event.connect(_motor_event.bind(id))
+	var fx := FX.new()
+	fx.name = "RideFX"
+	fx.rider_id = id
+	actor.visual_heading.add_child(fx)
+	actor.fx = fx
 	actors[id] = actor
 	identities[id] = identity.duplicate(true)
 	commands[id] = Command.make()
@@ -484,6 +497,8 @@ func _process(delta: float) -> void:
 	for id in actors:
 		var actor = actors[id]
 		actor.present(delta)
+		actor.fx.visible = actor.visual.visible
+		actor.fx.update(actor, delta, reduced_motion)
 		actor.visual.visible = not rules.state.disguises.has(id)
 		if rules.state.disguises.has(id):
 			# Matching prop appears in the exact actor location on every peer.
@@ -493,7 +508,7 @@ func _process(delta: float) -> void:
 		builder.tick_visuals(rules.elapsed)
 		checkpoint_marker.position = course.points[mini(actors[local_id].checkpoint + 1, course.points.size() - 1)] + Vector3(0, 0.1, 0)
 		for room in builder.rooms:
-			room.visible = absf(room.position.z - actors[local_id].position.z) < 82
+			room.visible = absf(room.position.z - actors[local_id].position.z) < Quality.room_cull()
 	elif mode == "hauled":
 		checkpoint_marker.position = rules.state.goal + Vector3.UP * 0.08 if rules.state.holders.has(local_id) else Vector3(cargo.position.x, 0.08, cargo.position.z)
 	elif mode == "seek":
@@ -524,6 +539,11 @@ func _process(delta: float) -> void:
 		for i in pads.size():
 			var owner_id: int = rules.state.pads[i].owner
 			pads[i].material_override = Kit.material(Kit.IVORY if owner_id == 0 else Kit.TEAL if owner_id == local_id else Kit.ORANGE)
+	# Call out a banked mini-turbo the moment it becomes available.
+	var tier: int = actors[local_id].drift_tier
+	if tier > noticed_tier:
+		announce(["", "MINI-TURBO READY  /  release SHIFT", "SUPER MINI-TURBO  /  release SHIFT"][tier])
+	noticed_tier = tier
 	_effects()
 	_update_ghost()
 	_update_hud(delta)
@@ -560,7 +580,7 @@ func _make_camera() -> void:
 	camera = Camera3D.new()
 	camera.current = true
 	camera.fov = 64
-	camera.far = 115
+	camera.far = Quality.camera_far()
 	add_child(camera)
 	if mode == "evacuation":
 		camera_yaw = -PI / 2
@@ -583,9 +603,21 @@ func _camera(delta: float) -> void:
 	if mode == "evacuation":
 		desired.x = clampf(desired.x, -23, 23)
 	camera.position = camera.position.lerp(desired, 1.0 - exp(-7 * delta))
+	# Impacts rattle the framing; drifting banks the camera into the slide.
+	if shake > 0.0 and not reduced and A11y.screen_shake_enabled():
+		target += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * shake * 0.28
+	shake = maxf(0.0, shake - delta * 2.4)
+	var lean := 0.0
+	if actor.drift_active and not reduced:
+		var heading := Vector2(-sin(actor.facing), -cos(actor.facing))
+		lean = clampf(Vector2(actor.velocity.x, actor.velocity.z).angle_to(heading), -1.0, 1.0) * 0.085
+	roll = lerpf(roll, lean, 1.0 - exp(-6 * delta))
 	if camera.position.distance_to(target) > 0.01:
 		camera.look_at(target)
-	camera.fov = lerpf(camera.fov, 64.0 if reduced else 68.0 if actor.boost_active else 64.0, 1.0 - exp(-4 * delta))
+	if absf(roll) > 0.0005:
+		camera.rotate_object_local(Vector3.BACK, roll)
+	var surging: bool = actor.boost_active or actor.kick > 0.0
+	camera.fov = lerpf(camera.fov, 64.0 if reduced else 68.0 if surging else 64.0, 1.0 - exp(-4 * delta))
 
 func _make_hud() -> void:
 	var layer := CanvasLayer.new()
@@ -885,9 +917,13 @@ func _motor_event(kind: String, _strength: float, id: int) -> void:
 		return
 	if kind == "respawn":
 		announce("BACK AT THE LAST SAFE CHECKPOINT")
-	AudioManager.play_sfx({"hop": "jump", "land": "land", "hit": "crash", "respawn": "checkpoint"}.get(kind, "click"))
+	AudioManager.play_sfx({"hop": "jump", "land": "land", "hit": "crash", "respawn": "checkpoint", "turbo": "boost"}.get(kind, "click"))
 	if kind == "hit":
 		Prefs.rumble_thump(0.5)
+	# Screen shake honours the accessibility toggle when the frame is drawn.
+	shake = maxf(shake, clampf(_strength * 0.09, 0.12, 0.6))
+	if kind == "turbo":
+		shake = maxf(shake, 0.16)
 
 func _rematch() -> void:
 	get_tree().reload_current_scene()
@@ -904,13 +940,9 @@ func _refresh_preferences() -> void:
 	if hud:
 		hud.add_theme_color_override("font_color", Color.BLACK if high_contrast else UI.INK)
 		objective.add_theme_color_override("font_color", Color.BLACK if high_contrast else UI.INK)
-	var config := ConfigFile.new()
-	config.load("user://settings.cfg")
-	var quality := int(config.get_value("graphics", "quality", 0))
-	for sun in find_children("OfficeSun", "DirectionalLight3D", true, false):
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun.directional_shadow_max_distance = 28 if quality == 0 else 42
-	get_viewport().scaling_3d_scale = 0.75 if quality == 0 else 1.0
+	if camera:
+		camera.far = Quality.camera_far()
+	Quality.apply(self)
 
 func _input(event: InputEvent) -> void:
 	Prefs.note_device(event)

@@ -4,6 +4,7 @@ extends SceneTree
 ## Runtime remains GL Compatibility. These scenes carry their unwraps/lightmaps.
 const Course = preload("res://scripts/overhaul/RaceCourse.gd")
 const Builder = preload("res://scripts/overhaul/CourseBuilder.gd")
+const Art = preload("res://scripts/overhaul/OfficeArt.gd")
 func _initialize() -> void:
 	call_deferred("bake")
 
@@ -13,7 +14,8 @@ func bake() -> void:
 	var stage := Node3D.new()
 	stage.name = "BakedOffice"
 	root.add_child(stage)
-	Builder.new().build(stage, Course.new(layout), false, false)
+	Art.decorate = false # Fixtures and cues are added at runtime.
+	Builder.new().build(stage, Course.new(layout), false, false, false)
 	var processed: Dictionary = {}
 	for instance in stage.find_children("*", "MeshInstance3D", true, false):
 		var node: Node = instance

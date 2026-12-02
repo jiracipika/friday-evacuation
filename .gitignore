@@ -26,3 +26,6 @@ docs/ui-continuation/evidence/ladder-runs/
 
 # Lightmap array importer settings are required to interpret baked EXR atlases.
 !scenes/overhaul/baked/*.exr.import
+
+# Texture import settings keep mipmaps on for the tiling office materials.
+!models/overhaul/textures/*.import

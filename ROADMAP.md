@@ -1,5 +1,47 @@
 # FRIDAY 5PM: EVACUATION — Development Roadmap
 
+## LOW / HIGH graphics, textures, ride effects, mini-turbo (Dec 1 2026)
+User asked for LOW and HIGH graphics and better mechanics, graphics, levels and textures.
+- **Presets**: `scripts/overhaul/GraphicsQuality.gd` is the single owner of the
+  LOW / HIGH choice (was STANDARD / ENHANCED, which only moved shadow distance
+  and render scale). Desktop defaults HIGH, web/phones default LOW, the saved
+  choice wins, and it applies live from the pause menu or the main menu.
+  Gameplay is bit-identical on both: `GraphicsCheck` compares every collision
+  transform and pick-up/hazard position across presets.
+- **What HIGH adds**: full 3D resolution (LOW 75%), MSAA 2×, longer softer
+  shadows, warm sun + depth fog + glow, normal maps, pendant lights, glowing
+  windows, drift sparks and boost trail.
+- **Measured, not guessed** (`tools/overhaul/QualityProfile.gd`): MSAA 4× cost
+  ~12× every other HIGH feature combined under llvmpipe, so HIGH uses 2×.
+  FXAA is silently ignored by the Compatibility renderer (Forward+/Mobile
+  only) — do not reach for it again. GOTCHA: this box only has llvmpipe, so
+  none of these numbers describe real GPU cost; re-profile on hardware.
+- **Textures**: `tools/overhaul/build_textures.py` (stdlib, no numpy) bakes 10
+  seamless albedo + normal pairs into `models/overhaul/textures/`.
+  `Surfaces.gd` projects them in world space (triplanar), so GLBs and runtime
+  boxes needed no UV work; albedo maps are neutral and the material tint
+  supplies colour. LOW samples albedo only.
+- **Ride effects** (`RideFX.gd`, `SkidMarks.gd`): drift sparks coloured by
+  tier, boost trail, landing/hit dust, pooled skid marks (ring buffer, no
+  per-frame allocation). All read motor state, so AI and remote riders get
+  them too; none feed back into the simulation.
+- **Mechanic — drift mini-turbo**: a real sideways slide banks tier 1 at 1.0 s
+  and tier 2 at 2.2 s; releasing the drift fires a 0.7 s / 1.1 s speed kick.
+  Straight-line "drift" is still just a brake. `PHYSICS_VERSION` bumped 2 → 3
+  so records and ghosts restart on equal terms; state rides in every snapshot.
+- **Levels**: each floor now reads differently — carpet upstairs, tile in the
+  break room and on the ground floor; whiteboards (Open Plan), cork pinboards
+  with notes (Cubicle Maze), wood veneer + rug (Executive); posters, clocks
+  and noticeboards in the wall bays; pendant fixtures. All runtime, so the
+  baked course scenes are untouched.
+- **Bugs found by the new check / captures**: landing dust could never fire
+  (fall speed cleared before the landing test); particle and skid quads
+  rendered into the shadow map as opaque squares; checkpoint shaft was never
+  positioned. All fixed and pinned.
+- **Gates**: `tools/overhaul/GraphicsCheck.gd` (presets, parity, mini-turbo,
+  effects) added to `verify.py`. Legacy `Settings` keeps its authored look
+  (no glow/fog) and its Enhanced light pools.
+
 ## Input Overhaul v2 (commit pending, Aug 29 2026) — COMPLETE
 User asked: lower sens further, full keyboard+mouse support, remember device
 selection with easy switching, easy controller configuration, controls recap

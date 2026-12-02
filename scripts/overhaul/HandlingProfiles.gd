@@ -1,5 +1,6 @@
 extends RefCounted
-const PHYSICS_VERSION := 2
+## Bumped whenever motor maths change, so records and ghosts restart on equal terms.
+const PHYSICS_VERSION := 3
 const IDS := ["balanced", "agile", "heavy"]
 const PROFILES := {
 	"balanced": {"name": "Balanced", "speed": 6.8, "accel": 20.0, "steer": 1.0, "boost": 1.0, "mass": 1.0, "description": "Easy to learn. Ready for anything."},

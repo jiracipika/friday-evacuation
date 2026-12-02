@@ -26,6 +26,7 @@ var _remap_action := ""  # non-empty while listening for a key or pad button
 var _remap_kind := ""  # "kb" or "pad" — which column is armed
 var _restoring := false  # blocks reentrant _apply_settings during value restore
 const OFFICE_UI = preload("res://scripts/overhaul/OfficeUI.gd")
+const GraphicsQuality = preload("res://scripts/overhaul/GraphicsQuality.gd")
 var office_style := false
 const UI_THEME = preload("res://scripts/UITheme.gd")
 
@@ -185,8 +186,8 @@ func _build_ui() -> void:
 
 	box.add_child(UI_THEME.make_section_header("VIDEO"))
 	quality_option = OptionButton.new()
-	quality_option.add_item("STANDARD")
-	quality_option.add_item("ENHANCED")
+	quality_option.add_item(GraphicsQuality.LABELS[GraphicsQuality.LOW])
+	quality_option.add_item(GraphicsQuality.LABELS[GraphicsQuality.HIGH])
 	quality_option.clip_text = true
 	quality_option.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	UI_THEME.style_option_button(quality_option)
@@ -716,38 +717,19 @@ func _time_scale_value(index: int) -> float:
 		2: return 1.25
 		_: return 1.0
 
-## A2 preset remap (PRESETS.md §2-§4): Standard/Enhanced differ only in
-## resolution cap, frame cap, filtering, and shadow sharpness — NEVER in
-## effects. Fog/glow/vignette are off on every preset; omni shadows are off
-## on every preset; the decorative mote pool is fixed, not quality-gated.
-## Quality never removes hiding cover (fairness invariant §9).
+## LOW / HIGH. GraphicsQuality owns the preset (resolution, anti-aliasing,
+## shadows, and — on office scenes only — glow, fog, sun and HIGH dressing).
+## The legacy race scene keeps its authored look: fog, glow and vignette stay
+## off there on both presets, and its Enhanced-only light pools are still
+## built/torn here. Quality never removes hiding cover (fairness invariant §9).
 func _apply_graphics_quality(quality: int) -> void:
-	var root = get_tree().current_scene
+	var root := get_tree().current_scene
 	if not root:
 		return
-	var enhanced := quality >= 1
-	var environment = root.get_node_or_null("WorldEnvironment")
-	if environment and environment.environment:
-		var env = environment.environment
-		env.fog_enabled = false
-		env.glow_enabled = false
-		if "vignette_enabled" in env:
-			env.vignette_enabled = false
-	var key = root.get_node_or_null("DirectionalLight3D") as DirectionalLight3D
-	if key:
-		key.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		key.directional_shadow_max_distance = 28.0
-		key.shadow_blur = 1.0 if enhanced else 2.0
-		key.directional_shadow_blend_splits = true
-		key.shadow_bias = 0.05
-		key.shadow_normal_bias = 1.0
-	# LIGHTING ART DIRECTION: Enhanced-only warm pools (exit signage,
-	# power-ups) + stairwell cool tint live in the race scene and ride its
-	# floor culling groups. Standard must render the pre-slice look exactly,
-	# so the scene builds/tears the gated nodes here on every preset change
-	# ( Evacuation.set_art_direction_lighting — no-op in menu scenes).
+	GraphicsQuality.select(quality)
+	GraphicsQuality.apply(root)
 	if root.has_method("set_art_direction_lighting"):
-		root.set_art_direction_lighting(enhanced)
+		root.set_art_direction_lighting(quality >= 1)
 
 func _close() -> void:
 	closed.emit()
@@ -764,10 +746,9 @@ func _restore_persisted_values() -> void:
 		return
 	_restoring = true
 	var raw_q := int(config.get_value("graphics", "quality", 0))
-	# Migration: LOW/MEDIUM/HIGH era values (0/1/2) collapse to Standard(0);
-	# Enhanced(1) is opt-in under the new two-preset model (PRESETS.md §1).
-	if raw_q > 1:
-		raw_q = 0
+	# Migration: the old LOW/MEDIUM/HIGH era stored 0/1/2; MEDIUM collapses to
+	# LOW and the old HIGH maps to today's HIGH, so nobody loses their choice.
+	raw_q = GraphicsQuality.LOW if raw_q < 1 else GraphicsQuality.HIGH
 	quality_option.select(raw_q)
 	master_slider.value = float(config.get_value("audio", "master", 1.0)) * 100.0
 	music_slider.value = float(config.get_value("audio", "music", 0.5)) * 100.0

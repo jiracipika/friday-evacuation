@@ -1,12 +1,13 @@
 extends RefCounted
 const Art = preload("res://scripts/overhaul/OfficeArt.gd")
 const Kit = preload("res://scripts/overhaul/OfficeKit.gd")
+const Surfaces = preload("res://scripts/overhaul/Surfaces.gd")
 var rooms: Array[Node3D] = []
 var pickups: Array[Dictionary] = []
 var hazards: Array[Dictionary] = []
 var route_markers: Array[Node3D] = []
 
-func build(parent: Node3D, course: Resource, trial := false, use_baked := true) -> void:
+func build(parent: Node3D, course: Resource, trial := false, use_baked := true, cues := true) -> void:
 	var baked_path := "res://scenes/overhaul/baked/%s.scn" % course.id
 	if use_baked and ResourceLoader.exists(baked_path) and ResourceLoader.exists(baked_path.replace(".scn", ".lmbake")):
 		var stage: Node3D = load(baked_path).instantiate()
@@ -27,6 +28,9 @@ func build(parent: Node3D, course: Resource, trial := false, use_baked := true) 
 				hazard.node = node
 				hazards.append(hazard)
 		Art.course_rooms(course, rooms)
+		Surfaces.dress(stage)
+		if cues:
+			_cues()
 		return
 	Kit.environment(parent)
 	for zone in 4:
@@ -110,6 +114,16 @@ func build(parent: Node3D, course: Resource, trial := false, use_baked := true) 
 		hazard.node.set_meta("hazard", metadata)
 
 	Art.course_rooms(course, rooms)
+	Surfaces.dress(parent)
+	if cues:
+		_cues()
+
+## Ground cues are added at runtime so baked and fresh builds stay identical.
+func _cues() -> void:
+	for pickup in pickups:
+		Kit.halo(pickup.node, 0.5, Kit.ORANGE)
+	for hazard in hazards:
+		Kit.halo(hazard.node, 0.52, Color(1.0, 0.3, 0.18))
 
 func _arrow(parent: Node3D, pos: Vector3, direction: Vector3) -> Node3D:
 	var node := Node3D.new()

@@ -1,6 +1,7 @@
 extends RefCounted
 const Art = preload("res://scripts/overhaul/OfficeArt.gd")
 const Kit = preload("res://scripts/overhaul/OfficeKit.gd")
+const Surfaces = preload("res://scripts/overhaul/Surfaces.gd")
 
 static func build(game: Node3D, mode: String) -> void:
 	Kit.environment(game)
@@ -74,3 +75,4 @@ static func build(game: Node3D, mode: String) -> void:
 				Kit.prop(room, "shelf", Vector3(x, 0, z), PI / 2)
 
 	Art.arena(room, mode)
+	Surfaces.dress(room)

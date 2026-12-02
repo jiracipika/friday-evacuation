@@ -9,6 +9,7 @@ const Roster = preload("res://scripts/CharacterRoster.gd")
 const Profiles = preload("res://scripts/overhaul/HandlingProfiles.gd")
 const Skins = preload("res://scripts/ChairSkins.gd")
 const Save = preload("res://scripts/overhaul/OverhaulSave.gd")
+const Quality = preload("res://scripts/overhaul/GraphicsQuality.gd")
 const MODES := ["evacuation", "hauled", "seek", "pizza"]
 const NAMES := ["Evacuation", "Hauled", "Shop & Seek", "Pizza Colony"]
 const DESCRIPTIONS := ["Four floors. One weekend. Race your coworkers to the parking lot, or chase your ghost.", "Grab the cargo, mind the corners. Deliver three very questionable office appliances together.", "Shop the supply list while avoiding security. In a LAN party, become a prop and hide from the scanner.", "Claim slices, build cheese forts and dodge the pizza cutter. Also: the chef has had enough."]
@@ -38,6 +39,8 @@ var nav: Dictionary = {}
 const MODE_DETAILS := ["CHAIR RACE", "CO-OP DELIVERY", "HIDE & SEEK", "TERRITORY"]
 
 func _ready() -> void:
+	# Tag first: the graphics preset only unlocks its HIGH extras on office scenes.
+	add_to_group(Quality.OFFICE_GROUP)
 	session = get_node("/root/OfficeSession")
 	session.game = null
 	session.start_requested.connect(_start_game)
@@ -58,6 +61,7 @@ func _ready() -> void:
 	root.resized.connect(_layout)
 	get_window().size_changed.connect(_fit_window)
 	_fit_window()
+	Quality.apply(self)
 	if session.last_notice != "":
 		_message(session.last_notice)
 
@@ -418,7 +422,9 @@ func _show_settings() -> void:
 	var settings = load("res://scripts/Settings.gd").new()
 	settings.office_style = true
 	root.add_child(settings)
-	settings.closed.connect(func(): reduced_motion = A11y.reduced_motion_enabled())
+	settings.closed.connect(func():
+		reduced_motion = A11y.reduced_motion_enabled()
+		Quality.apply(self))
 
 func _credits() -> void:
 	_clear()

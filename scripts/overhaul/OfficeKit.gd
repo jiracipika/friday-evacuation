@@ -2,6 +2,8 @@ extends RefCounted
 ## Shared manufactured materials and collision proxies. Props are authored GLBs.
 static var materials: Dictionary = {}
 static var scenes: Dictionary = {}
+## Loaded on first use: Surfaces depends on this script, so a preload would be cyclic.
+static var surfaces: Script
 const IVORY := Color("e3dfd3")
 const TEAL := Color("377f80")
 const INK := Color("293743")
@@ -23,9 +25,57 @@ static func decor_box(parent: Node3D, size: Vector3, pos: Vector3, color: Color)
 	box.size = size
 	mesh.mesh = box
 	mesh.position = pos
-	mesh.material_override = material(color)
+	if surfaces == null:
+		surfaces = load("res://scripts/overhaul/Surfaces.gd")
+	# Big architectural colours get a real surface; trim stays crisp and flat.
+	mesh.material_override = surfaces.for_color(color) if surfaces.has_surface(color) else material(color)
 	parent.add_child(mesh)
 	return mesh
+
+## Flat emissive ring used as a ground cue (pick-ups, checkpoints, hazards).
+## Bright on both presets; only HIGH blooms it.
+static func halo(parent: Node3D, radius: float, color: Color) -> MeshInstance3D:
+	var ring := MeshInstance3D.new()
+	ring.name = "Halo"
+	var mesh := TorusMesh.new()
+	mesh.inner_radius = radius * 0.9
+	mesh.outer_radius = radius
+	mesh.rings = 28
+	mesh.ring_segments = 6
+	ring.mesh = mesh
+	ring.position.y = 0.05
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = color
+	glow.emission_enabled = true
+	glow.emission = color
+	glow.emission_energy_multiplier = 1.7
+	glow.roughness = 0.6
+	ring.material_override = glow
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(ring)
+	return ring
+
+## Translucent additive shaft of light rising from a ground cue. HIGH only.
+static func beam(parent: Node3D, radius: float, height: float, color: Color) -> MeshInstance3D:
+	var shaft := MeshInstance3D.new()
+	shaft.name = "Beam"
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius * 0.7
+	mesh.bottom_radius = radius
+	mesh.height = height
+	mesh.radial_segments = 20
+	shaft.mesh = mesh
+	shaft.position.y = height * 0.5
+	var mist := StandardMaterial3D.new()
+	mist.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mist.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mist.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mist.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mist.albedo_color = Color(color.r, color.g, color.b, 0.16)
+	shaft.material_override = mist
+	shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(shaft)
+	return shaft
 
 static func solid(parent: Node3D, size: Vector3, pos: Vector3, color: Color, yaw := 0.0) -> StaticBody3D:
 	var body := StaticBody3D.new()
@@ -48,6 +98,9 @@ static func prop(parent: Node3D, id: String, pos: Vector3, yaw := 0.0, collision
 	obj.position = pos
 	obj.rotation.y = yaw
 	parent.add_child(obj)
+	if surfaces == null:
+		surfaces = load("res://scripts/overhaul/Surfaces.gd")
+	surfaces.dress(obj)
 	if collision:
 		var sizes := {"desk": Vector3(2.3, 0.9, 1.0), "sofa": Vector3(2.6, 1.3, 0.95), "cabinet": Vector3(1, 1, 0.55), "plant": Vector3(0.45, 1.0, 0.45), "printer": Vector3(1.1, 1.1, 0.8), "vending": Vector3(1.2, 2.2, 0.8), "water": Vector3(0.55, 1.4, 0.5), "meeting": Vector3(5, 0.9, 1.8), "shelf": Vector3(2.3, 2.1, 0.65)}
 		if sizes.has(id):
