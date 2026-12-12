@@ -52,6 +52,9 @@ var boost_label: Label
 var speed_label: Label
 var countdown_card: PanelContainer
 var countdown_label: Label
+var last_count := -1
+var last_gate := -1
+var last_seconds := -1
 var shade: ColorRect
 var touch_direction: HBoxContainer
 var touch_actions: HBoxContainer
@@ -151,7 +154,7 @@ func _ready() -> void:
 		# Built after the preset is applied in _ready, so set its start state here.
 		checkpoint_beam.visible = Quality.high()
 	add_child(Skids.create())
-	if mode in ["seek", "pizza"]:
+	if mode == "pizza" or (mode == "seek" and not session.active):
 		chef = Rig.new()
 		add_child(chef)
 		chef.configure("facilities_frank", {"shirt_color": "f7f6f2", "expression": "derpy"})
@@ -297,7 +300,7 @@ func _physics_process(delta: float) -> void:
 				command_ages[id] += delta
 				if command_ages[id] > 0.3:
 					command = Command.make(Vector2.ZERO, false, false, false, false, int(command.seq))
-			var active_actor: bool = rules.state.phase == "running" and rules.state.players[id].alive
+			var active_actor: bool = rules.state.phase == "running" and rules.state.players[id].alive and actor.finish_time < 0
 			if rules.state.disguises.has(id) and command.move.length() > 0.2:
 				rules.state.disguises.erase(id)
 			actor.enabled = active_actor and not rules.state.disguises.has(id)
@@ -320,7 +323,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		session.submit(cmd)
 		var actor = actors[local_id]
-		actor.enabled = rules.state.phase == "running" and rules.state.players.get(local_id, {"alive": true}).alive and not rules.state.disguises.has(local_id)
+		actor.enabled = rules.state.phase == "running" and actor.finish_time < 0 and rules.state.players.get(local_id, {"alive": true}).alive and not rules.state.disguises.has(local_id)
 		var motor_cmd := cmd.duplicate()
 		if mode in ["hauled", "seek"]:
 			motor_cmd.hop = false
@@ -388,12 +391,26 @@ func _helper_waypoint(id: int, from: Vector3, goal: Vector3) -> Vector3:
 		return Vector3(p.x, 0.6, p.y)
 	return goal
 
+func _ahead(a: int, b: int) -> bool:
+	if mode != "evacuation":
+		return rules.state.players[a].score > rules.state.players[b].score
+	var left = actors[a]
+	var right = actors[b]
+	if left.finish_time != right.finish_time:
+		return left.finish_time >= 0 and (right.finish_time < 0 or left.finish_time < right.finish_time)
+	var difference: float = course.progress(left.position, left.checkpoint) - course.progress(right.position, right.checkpoint)
+	return difference > 0 if difference != 0 else a < b
+
 func _bumps() -> void:
+	if rules.state.phase != "running":
+		return
 	var keys := actors.keys()
 	for i in keys.size():
 		for j in range(i + 1, keys.size()):
 			var a = actors[keys[i]]
 			var b = actors[keys[j]]
+			if a.finish_time >= 0 or b.finish_time >= 0:
+				continue
 			var diff: Vector3 = a.position - b.position
 			if diff.length() < 0.82 and diff.length() > 0.01:
 				var normal := Vector3(diff.x, 0, diff.z).normalized()
@@ -414,7 +431,7 @@ func _world_rules(delta: float) -> void:
 				pickup.active = pickup.timer <= 0
 				continue
 			for actor in actors.values():
-				if actor.position.distance_to(pickup.position) < 1.3:
+				if actor.finish_time < 0 and actor.position.distance_to(pickup.position) < 1.3:
 					if pickup.kind == "coffee":
 						actor.boost_charge = minf(100, actor.boost_charge + 38)
 					else:
@@ -432,12 +449,13 @@ func _world_rules(delta: float) -> void:
 	for trap in rules.state.items:
 		trap.life -= delta
 		trap.armed -= delta
-		if trap.armed > 0:
+		if trap.armed > 0 or trap.life <= 0:
 			continue
 		for actor in actors.values():
 			if actor.position.distance_to(trap.p) < 1.3:
 				if actor.apply_hit(-actor.velocity.normalized() * 4, 0.6):
 					trap.life = 0
+					break
 	rules.state.items = rules.state.items.filter(func(item): return item.life > 0)
 	for fort in rules.state.forts:
 		fort.life -= delta
@@ -475,6 +493,12 @@ func _receive(frame: Dictionary) -> void:
 	rules.state = frame.rules
 	rules.elapsed = float(rules.state.elapsed)
 	rules.countdown = float(frame.countdown)
+	if rules.state.phase == "results":
+		for id in frame.actors:
+			actors[id].restore(frame.actors[id])
+		interpolation.clear()
+		predictions.clear()
+		return
 	if frame.actors.has(local_id):
 		var authoritative: Dictionary = frame.actors[local_id]
 		predictions = predictions.filter(func(p): return int(p.cmd.seq) > int(authoritative.seq))
@@ -506,6 +530,7 @@ func _process(delta: float) -> void:
 	_camera(delta)
 	if builder:
 		builder.tick_visuals(rules.elapsed)
+		checkpoint_marker.visible = actors[local_id].finish_time < 0
 		checkpoint_marker.position = course.points[mini(actors[local_id].checkpoint + 1, course.points.size() - 1)] + Vector3(0, 0.1, 0)
 		for room in builder.rooms:
 			room.visible = absf(room.position.z - actors[local_id].position.z) < Quality.room_cull()
@@ -535,7 +560,9 @@ func _process(delta: float) -> void:
 		var angle: float = rules.state.cutter
 		cutter.position = Vector3(cos(angle) * 9, 0.22, sin(angle) * 9)
 		cutter.rotation.y = -angle
-		cutter.visible = fmod(rules.elapsed, 12) > 3
+		var cycle := fmod(rules.elapsed, 12)
+		cutter.visible = cycle > 1.5
+		cutter.material_override = Kit.material(Kit.ORANGE if cycle > 3 else Kit.IVORY)
 		for i in pads.size():
 			var owner_id: int = rules.state.pads[i].owner
 			pads[i].material_override = Kit.material(Kit.IVORY if owner_id == 0 else Kit.TEAL if owner_id == local_id else Kit.ORANGE)
@@ -630,6 +657,8 @@ func _make_hud() -> void:
 	dashboard = PanelContainer.new()
 	dashboard.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_root.add_child(dashboard)
+	if mode == "evacuation":
+		hud_root.add_child(preload("res://scripts/overhaul/FloorMap.gd").new(self))
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 3)
 	dashboard.add_child(stack)
@@ -786,20 +815,60 @@ func _update_hud(delta: float) -> void:
 	boost_label.text = "COFFEE RESERVE  %d%%" % int(actor.boost_charge)
 	speed_label.text = "%02d" % int(Vector2(actor.velocity.x, actor.velocity.z).length() * 3.6)
 	countdown_card.visible = state.phase == "countdown" and not paused_local
-	countdown_label.text = str(maxi(1, ceili(rules.countdown)))
+	var count := maxi(1, ceili(rules.countdown)) if state.phase == "countdown" else 0
+	countdown_label.text = str(count)
+	if count != last_count:
+		if count > 0:
+			AudioManager.play_sfx("countdown_tick")
+		elif last_count > 0 and state.phase == "running":
+			AudioManager.play_sfx("go_horn")
+		last_count = count
+	var seconds := ceili(state.remaining)
+	if state.phase == "running" and not trial and seconds == 10 and last_seconds > 10 and actor.finish_time < 0:
+		AudioManager.play_sfx("low_time")
+	last_seconds = seconds
 	match mode:
 		"evacuation":
+			if actor.checkpoint > last_gate and last_gate >= 0:
+				AudioManager.play_sfx("victory" if actor.finish_time >= 0 else "powerup", 0.65)
+			last_gate = actor.checkpoint
 			var place := 1
-			for rival in actors.values():
-				if course.progress(rival.position, rival.checkpoint) > course.progress(actor.position, actor.checkpoint):
+			for id in actors:
+				if _ahead(id, local_id):
 					place += 1
 			objective.text = "POSITION  %d / %d\nFLOOR %d  /  %s" % [place, actors.size(), 4 - mini(3, actor.checkpoint / 8), course.zone_names[mini(3, actor.checkpoint / 8)].capitalize()]
 			if actor.item_kind != "":
 				objective.text += "\nQ  /  " + actor.item_kind.replace("_", " ")
-			objective.text += "\nNEXT CHECKPOINT %dm" % int(actor.position.distance_to(course.points[mini(actor.checkpoint + 1, course.points.size() - 1)]))
-		"hauled": objective.text = "%s · INTEGRITY %d%%\nDELIVERED %d / 3 · E grab / release" % [state.cargo_kind, state.cargo_health, state.delivered]
-		"seek": objective.text = "%s · LIST %d / 5 · STRIKES %d / 3\nE collect / disguise · Q scanner" % [str(state.roles.get(local_id, "shopper")).to_upper(), state.collected.get(local_id, []).size(), state.caught.get(local_id, 0)]
-		"pizza": objective.text = "YOUR SLICES %d / 12 · CHEESE %d\nStay on a tile to claim · Q build a fort" % [state.players.get(local_id, {"score": 0}).score, state.cheese.get(local_id, 0)]
+			if actor.finish_time >= 0:
+				objective.text = "CLOCKED OUT  /  %.2fs\nPOSITION  %d / %d" % [actor.finish_time, place, actors.size()]
+			else:
+				var next: int = mini(actor.checkpoint + 1, course.points.size() - 1)
+				var distance: float = actor.position.distance_to(course.points[next])
+				var target := "FINISH" if next == course.points.size() - 1 else "GATE %02d" % next
+				objective.text += "\n%s  /  %dm" % [target, ceili(distance)]
+				if actor.checkpoint % 8 == 2 and actor.position.x * course.points[actor.checkpoint].x > 0 and absf(actor.position.x) < 10:
+					objective.text += "\nHOP ACROSS THE CHECKERS"
+		"hauled":
+			var action := "Release cargo" if state.holders.has(local_id) else "Grab cargo"
+			objective.text = "%s · %d%%\nDELIVERED %d / 3 · %s" % [state.cargo_kind, state.cargo_health, state.delivered, action]
+			if state.holders.has(local_id) and actor.boost_active:
+				objective.text += "\nBOOST DAMAGES CARGO"
+		"seek":
+			match state.roles.get(local_id, "shopper"):
+				"seeker":
+					var cooldown: float = state.scan.get(local_id, 0)
+					objective.text = "SEEKER / " + ("SCAN READY" if cooldown <= 0 else "SCAN IN %.1fs" % cooldown)
+				"hider":
+					objective.text = "HIDER / " + ("DISGUISED" if state.disguises.has(local_id) else "Stop near a prop to disguise")
+				_:
+					objective.text = "LIST %d / 5 · STRIKES %d / 3\nE collect" % [state.collected.get(local_id, []).size(), state.caught.get(local_id, 0)]
+		"pizza":
+			objective.text = "YOUR SLICES %d / 12 · CHEESE %d\nHold for 3s · Q build a fort" % [state.players.get(local_id, {"score": 0}).score, state.cheese.get(local_id, 0)]
+			for pad in state.pads:
+				if pad.claimant == local_id:
+					objective.text += "\nCLAIMING  %d%%" % int(pad.progress * 100 / 3)
+			if fmod(rules.elapsed, 12) > 1.5 and fmod(rules.elapsed, 12) <= 3:
+				objective.text += "\nCUTTER STARTING"
 	if mode == "seek" and state.roles.get(local_id, "shopper") == "shopper":
 		objective.text += "\nNEXT: " + ["Plant", "Printer", "Water cooler", "File cabinet", "Vending machine", "Checkout complete"][mini(5, state.collected.get(local_id, []).size())]
 	notice_time = maxf(0, notice_time - delta)
@@ -817,7 +886,7 @@ func _show_results() -> void:
 	UI.heading(result_box, rules.state.headline.to_upper(), 38).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	UI.rule(result_box)
 	var ranking := actors.keys()
-	ranking.sort_custom(func(a, b): return rules.state.players[a].score > rules.state.players[b].score)
+	ranking.sort_custom(_ahead)
 	for id in ranking:
 		var actor = actors[id]
 		var score := ("%.2fs" % actor.finish_time if actor.finish_time >= 0 else "Did not finish") if mode == "evacuation" else "%d pts" % rules.state.players[id].score

@@ -11,6 +11,7 @@ def run(script, *arguments):
 run('tools/overhaul/VisualRedesignCheck.gd')
 run('tools/overhaul/AssetCheck.gd')
 run('tools/overhaul/MotorCheck.gd')
+run('tools/overhaul/ClosingTimeCheck.gd')
 # No --graphics flag here on purpose: the check flips presets itself.
 run('tools/overhaul/GraphicsCheck.gd')
 for mode in ['hauled', 'seek', 'pizza']:

@@ -1,6 +1,7 @@
 extends RefCounted
 ## Partitions, signs and floor markings are presentation only.
 const Kit = preload("res://scripts/overhaul/OfficeKit.gd")
+const Closing = preload("res://scripts/overhaul/ClosingTime.gd")
 const Quality = preload("res://scripts/overhaul/GraphicsQuality.gd")
 const Surfaces = preload("res://scripts/overhaul/Surfaces.gd")
 const FLOORS := [Color("8e9b89"), Color("a19a83"), Color("a69b8f"), Color("82958f")]
@@ -44,10 +45,8 @@ static func stage(parent: Node3D) -> void:
 
 static func _window(parent: Node3D, position: Vector3) -> void:
 	Kit.decor_box(parent, Vector3(2.84, 2.67, 0.09), position, Kit.INK)
-	Kit.decor_box(parent, Vector3(2.71, 2.54, 0.07), position + Vector3(0, 0, 0.05), Color("a7c3c5"))
-	for i in 7:
-		var height := 0.22 + fmod(i * 0.37, 0.83)
-		Kit.decor_box(parent, Vector3(0.36, height, 0.01), position + Vector3(-1.16 + i * 0.38, -1.27 + height * 0.5, 0.091), Color("63847d"))
+	var pane := Kit.decor_box(parent, Vector3(2.71, 2.54, 0.07), position + Vector3(0, 0, 0.05), Kit.INK)
+	pane.material_override = Closing.skyline(roundi((position.x + 5.0) / 3.3))
 	for side in [-1, 1]:
 		Kit.decor_box(parent, Vector3(0.052, 2.55, 0.08), position + Vector3(side * 0.45, 0, 0.1), Kit.INK)
 	for i in 5:
@@ -58,6 +57,10 @@ static func course_rooms(course: Resource, rooms: Array[Node3D]) -> void:
 		var room := rooms[zone]
 		if room.has_node("DepartureArt"):
 			continue
+		for label in room.find_children("*", "Label3D", true, false):
+			if label.text.begins_with("SHORTCUT"):
+				label.text = "HOP ACROSS THE CHECKERS"
+				label.position.z = -3
 		var art := Node3D.new()
 		art.name = "DepartureArt"
 		room.add_child(art)
@@ -80,6 +83,8 @@ static func course_rooms(course: Resource, rooms: Array[Node3D]) -> void:
 				node.visibility_range_begin = 7.0
 				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if decorate:
+			Closing.windows(art)
+			Closing.route(art, course, zone)
 			_dress(art, room, course, zone, accent, side_offset(zone))
 		Kit.batch_decor(art)
 		Surfaces.dress(art)
@@ -91,6 +96,7 @@ static func side_offset(zone: int) -> float:
 static func arena(room: Node3D, mode: String) -> void:
 	var art := Node3D.new()
 	room.add_child(art)
+	Closing.windows(art)
 	if mode == "hauled":
 		_floor(art, Color("82949a"), "concrete")
 		for x in [-14.0, 0.0, 14.0]:
