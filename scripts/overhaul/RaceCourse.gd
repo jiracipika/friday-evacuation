@@ -1,5 +1,5 @@
 extends Resource
-const REVISION := 2
+const REVISION := 3
 const Profiles = preload("res://scripts/overhaul/HandlingProfiles.gd")
 const NAMES := {"open_plan": "Open Plan", "cubicle_maze": "Cubicle Maze", "executive": "Executive Suite"}
 var id := "open_plan"
@@ -22,7 +22,7 @@ func _init(layout := "open_plan") -> void:
 			points.append(p)
 		if floor_index < 3:
 			points.append(Vector3(13 * side, y - 6, z + 46))
-		shortcuts.append({"from": floor_index * 8 + 1, "to": floor_index * 8 + 4, "zone": floor_index})
+		shortcuts.append({"from": floor_index * 8 + 2, "to": floor_index * 8 + 3, "zone": floor_index})
 	points.append(Vector3(-13, 0, 229))
 	distances.append(0)
 	for i in range(1, points.size()):

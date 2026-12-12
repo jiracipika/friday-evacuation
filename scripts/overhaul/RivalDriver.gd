@@ -11,10 +11,13 @@ func drive(actor: CharacterBody3D, course: Resource, delta: float) -> Dictionary
 	elapsed += delta
 	var target_index := mini(actor.checkpoint + 1, course.points.size() - 1)
 	var target: Vector3 = course.points[target_index]
+	if target_index == course.points.size() - 1:
+		target.z += 2.0
 	var shortcut := false
 	var zone := mini(3, actor.checkpoint / 8)
-	if difficulty == 2 and personality % 2 == zone % 2 and actor.checkpoint % 8 in [1, 2]:
-		target = Vector3(0, course.points[target_index].y, zone * 68.0 - 3)
+	if difficulty == 2 and personality % 2 == zone % 2 and actor.checkpoint % 8 == 2:
+		# Aim beyond the gate so a missed jump still follows the normal line.
+		target.z = zone * 68.0 - 3
 		shortcut = true
 	var offset := sin(float(personality) * 2.4 + elapsed * 0.15) * 0.45
 	target.z += offset
@@ -36,7 +39,7 @@ func drive(actor: CharacterBody3D, course: Resource, delta: float) -> Dictionary
 	if difficulty == 0:
 		direction += Vector2(sin(elapsed + personality), cos(elapsed * 0.7)) * 0.25
 	var hop := stuck > 1.3 and actor.is_on_floor()
-	if shortcut and actor.is_on_floor() and (absf(actor.position.z - (zone * 68.0 - 9.5)) < 3 or (absf(actor.position.x) < 4 and absf(actor.position.z - (zone * 68.0 - 3)) < 5)):
+	if shortcut and actor.is_on_floor() and absf(actor.position.x) < 3 and actor.position.x * actor.velocity.x < 0:
 		hop = true
 	if hop:
 		stuck = 0

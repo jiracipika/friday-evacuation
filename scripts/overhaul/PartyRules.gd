@@ -61,7 +61,10 @@ func _race(_delta: float) -> void:
 			continue
 		var next := mini(actor.checkpoint + 1, game.course.points.size() - 1)
 		var point: Vector3 = game.course.points[next]
-		if Vector2(point.x - actor.position.x, point.z - actor.position.z).length() < 2.6 and absf(actor.position.y - point.y) < 2.2:
+		var reached := Vector2(point.x - actor.position.x, point.z - actor.position.z).length() < 2.6
+		if next == game.course.points.size() - 1:
+			reached = actor.position.z >= point.z and absf(actor.position.x - point.x) <= 3.6
+		if reached and absf(actor.position.y - point.y) < 2.2:
 			actor.checkpoint = next
 			actor.spawn_point = point + Vector3(0, 0.7, 0)
 			actor.checkpoint_time = elapsed
@@ -70,9 +73,14 @@ func _race(_delta: float) -> void:
 		# The marked cross-cubicle shortcut requires an actual airborne hop.
 		var zone := mini(3, actor.checkpoint / 8)
 		var local_cp: int = actor.checkpoint % 8
-		if local_cp in [1, 2] and not actor.is_on_floor() and absf(actor.position.x) < 4 and absf(actor.position.z - (zone * 68.0 - 3)) < 5:
+		var side := 1 if zone % 2 == 0 else -1
+		var crossed: bool = actor.position.x * side <= 0 and (actor.position.x - actor.get_position_delta().x) * side > 0
+		if local_cp == 2 and crossed and actor.position.y > point.y + 1.0 and absf(actor.position.z - (zone * 68.0 - 3)) < 2.5:
 			actor.checkpoint = zone * 8 + 3
-			game.announce("DESK-HOP SHORTCUT!")
+			actor.spawn_point = Vector3(0, point.y + 0.7, zone * 68.0 - 3)
+			actor.checkpoint_time = elapsed
+			if id == game.local_id:
+				game.announce("DESK-HOP SHORTCUT!")
 		if actor.position.y < game.course.points[actor.checkpoint].y - 9 or actor.position.y < -4:
 			actor.respawn()
 		if actor.checkpoint == game.course.points.size() - 1:
@@ -80,12 +88,13 @@ func _race(_delta: float) -> void:
 			state.players[id].score = 10000 - int(elapsed * 10)
 			if first_finish < 0:
 				first_finish = elapsed
+				state.remaining = minf(state.remaining, 25.0)
 			game.announce(actor.display_name + " CLOCKED OUT")
-	var humans_done := true
+	var all_done := true
 	for actor in game.actors.values():
 		if actor.finish_time < 0:
-			humans_done = false
-	if humans_done or (first_finish >= 0 and elapsed - first_finish > 25):
+			all_done = false
+	if all_done or (first_finish >= 0 and state.remaining <= 0):
 		end("OFF THE CLOCK")
 
 func interact(id: int, hop: bool, item: bool) -> void:
@@ -173,6 +182,7 @@ func _hauled(delta: float) -> void:
 			state.cargo_health = maxf(0, state.cargo_health - delta * (6 if behavior == 2 else 2))
 	if state.cargo_health <= 0:
 		end("RETURN TO SENDER")
+		return
 	if behavior == 1 and fmod(elapsed, 8.0) > 7.0 and state.holders.is_empty():
 		game.cargo.apply_central_force((Vector3(-12, 0, -10) - game.cargo.position).normalized() * 18)
 	if behavior == 2:
@@ -181,6 +191,7 @@ func _hauled(delta: float) -> void:
 		state.cargo_health = maxf(0, state.cargo_health - 15)
 		game.cargo.position = Vector3(-12, 1, -10)
 		game.cargo.linear_velocity = Vector3.ZERO
+		game.cargo.angular_velocity = Vector3.ZERO
 	if Vector2(game.cargo.position.x - state.goal.x, game.cargo.position.z - state.goal.z).length() < 3:
 		state.delivered += 1
 		for id in state.players:
@@ -194,6 +205,8 @@ func _hauled(delta: float) -> void:
 			state.holders.clear()
 			game.cargo.position = Vector3(-12, 1, -10)
 			game.cargo.linear_velocity = Vector3.ZERO
+			game.cargo.angular_velocity = Vector3.ZERO
+			game.cargo.rotation = Vector3.ZERO
 			game.announce("DELIVERED! NEXT: " + ["FRIDGE OF BEES", "HAUNTED SOFA", "WET CARDBOARD"][int(state.round) % 3])
 	for actor in game.actors.values():
 		if actor.position.y < -3:
@@ -224,6 +237,7 @@ func _seek(delta: float) -> void:
 
 func _pizza(delta: float) -> void:
 	state.cutter = elapsed * (0.35 + elapsed / 400.0)
+	var occupants := {}
 	var target_id := 0
 	var nearest := INF
 	for id in game.actors:
@@ -245,15 +259,22 @@ func _pizza(delta: float) -> void:
 				actor.apply_hit(Vector3(ray.y * 4, 2, -ray.x * 4), 0.3)
 		for pad in state.pads:
 			if Vector2(actor.position.x - pad.p.x, actor.position.z - pad.p.z).length() < 1.5:
-				if pad.owner == id:
-					continue
-				if pad.claimant != id:
-					pad.progress = 0.0
-					pad.claimant = id
-				pad.progress += delta
-				if pad.progress >= 3:
-					pad.owner = id
-					pad.progress = 0
+				# Zero denotes a contested slice. Resolve once after all riders
+				# have moved, so actor iteration order cannot decide ownership.
+				occupants[pad.p] = 0 if occupants.has(pad.p) else id
+	for pad in state.pads:
+		var claimant: int = occupants.get(pad.p, 0)
+		if claimant == pad.owner:
+			claimant = 0
+		if pad.claimant != claimant:
+			pad.progress = 0.0
+			pad.claimant = claimant
+		if claimant != 0:
+			pad.progress += delta
+			if pad.progress >= 3:
+				pad.owner = claimant
+				pad.progress = 0.0
+				pad.claimant = 0
 	if target_id:
 		var target: Vector3 = game.actors[target_id].position
 		target.y = 0.8

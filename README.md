@@ -6,6 +6,16 @@ A comedic multiplayer office-chair physics game built with Godot 4.7.1. Cross-pl
 
 **Play in browser:** https://friday-evacuation.vercel.app (touch controls appear automatically on phones)
 
+## Closing Time gameplay update
+
+The active project opens in `scenes/overhaul/OfficeLaunch.tscn`. On the race map, white shows your remaining route and cyan dots show other riders. The orange pointer follows your camera, while the map itself stays north-up. The map hides below 465 logical pixels of width.
+
+On each floor, follow the chevrons around the first bend. Jump from the orange bars across the checkered strip in the middle aisle to skip the far gate. At the parking lot, cross between the posts. The first finish leaves everyone else up to 25 seconds. Course revision 3 keeps new times and ghosts separate from the earlier, shorter finish.
+
+In Pizza Colony, hold a slice alone for three uninterrupted seconds. The white cutter warns before it turns orange. In Hauled, boosting while carrying cargo reduces its integrity. In Shop & Seek, the HUD switches between the solo shopping list, disguise status and scanner cooldown.
+
+Run `python3 tools/overhaul/verify.py` after importing the project. The suite includes real chair simulations, mode checks and separate host/client processes.
+
 ## Quick Start
 
 ### From Scratch

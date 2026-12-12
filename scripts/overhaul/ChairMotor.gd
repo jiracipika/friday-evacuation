@@ -147,6 +147,16 @@ func apply_hit(impulse: Vector3, seconds := 0.55) -> bool:
 
 func respawn() -> void:
 	position = spawn_point
+	stun = 0
+	kick = 0
+	drift_time = 0
+	drift_tier = 0
+	drift_active = false
+	boost_active = false
+	jump_buffer = 0
+	coyote = 0
+	peak_fall = 0
+	previous_grounded = false
 	velocity = Vector3.ZERO
 	immunity = 1.5
 	boost_charge = maxf(35, boost_charge)
